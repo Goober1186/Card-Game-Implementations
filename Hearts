@@ -1,8 +1,8 @@
 module Hearts where
 
 import CardDeck
-import Data.Int (Int)
-import Data.Bool (Bool (False, True))
+import Data.List (maximumBy)
+import Data.Ord (comparing)
 
 isValidMove :: Bool -> Bool -> Trick -> Hand -> Card -> Bool
 isValidMove isFirstTrick heartsBroken trick hand card
@@ -30,13 +30,13 @@ trickWinner :: Trick -> PlayerID
 trickWinner [] = error "Empty Trick"
 trickWinner trick@((_, firstCard): _) = 
   let ledSuit = suit firstCard
-    matchingSuit = filter ((== ledSuit). suit . snd) trick
-  in fst $ maximumBy (comparing (rank . snd)) matchingSuit
+      followLead = filter ((== ledSuit). suit . snd) trick
+  in fst $ maximumBy (comparing (rank . snd)) followLead
 
 scoreRound :: [(PlayerId, [Card])] -> [(PlayerId, Int)]
 scoreRound wonCards = 
   let rawScores = [(p, sum (map cardPoints card)) | (p, cards) <- wonCards]
-    takeEmAll = filter ((==26) . snd ) rawScores
+      takeEmAll = filter ((==26) . snd ) rawScores
   in case takeEmAll of 
     [(player, _)] -> [(p, if p == player then 0 else 26) | (p, _) <= rawScores]
     _ -> rawScores
@@ -48,5 +48,6 @@ data GameState = GameState {
   totalScores :: [(PlayerId, Int)],
   heartsBroken :: Bool,
   turn :: PlayerId,
-  trickNumber :: Int,
-} deriving (Show)
+  trickNumber :: Int
+  } deriving (Show)
+
