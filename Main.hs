@@ -10,6 +10,10 @@ import Data.Ord
 import Text.Read (readMaybe)
 import Data.Maybe
 
+data PassDir = PassLeft | PassRight | PassAcross | Keep
+  deriving (Eq, Show)
+
+
 --shuffling & dealing
 
 randomInts :: Int -> [Int]
@@ -51,6 +55,47 @@ youChoose first broken trick hand = do
       , isValidMove first broken trick hand (hand !! (i - 1)) -> return (hand !! (i -1))
     _ -> putStrLn "Invalid move, try again." >> youChoose first broken trick hand
 
+--pass the cards
+passDirForRound :: Int -> PassDir
+passDirForRound r = case r `mod` 4 of
+  0 -> PassLeft
+  1 -> PassRight
+  2 -> PassAcross
+  _ -> Keep
+
+passTo :: PassDir -> PlayerID -> PlayerID
+passTo PassLeft p = nextPlayer p
+passTo PassRight p = nextPlayer (nextPlayer (nextPlayer p))
+passTo PassAcross p = nextPlayer (nextPlayer p)
+passTo Keep p = p
+
+pickThreeBot :: Hand -> [Card]
+pickThreeBot hand = take 3 (sortOn (\c -> (Down (cardPoints c), Down (rank c))) hand)
+
+pickThreeYou :: Hand -> IO [Card]
+pickThreeYou hand = go 3 []
+  where
+    go 0 chosen = return (reverse chosen)
+    go k chosen = do
+      let remaining = filter (`notElem` chosen) hand
+      putStrLn ("Choose " ++ show k ++ " more cards(s) to pass")
+      putStrLn ("Available: " ++ unwords [show i ++ ") " ++ show c | (i, c) <- zip [1 :: Int ..] remaining])
+      putStr "Card number: "
+      hFlush stdout
+      line <- getLine
+      case readMaybe line of 
+        Just i | i >= 1, i <= length remaining ->
+          go (k -1) (remaining !! (i -1) : chosen)
+        _ -> putStrLn "Invalid Choice, try again." >> go k chosen
+
+applyPass :: PassDir -> [(PlayerID, [Card])] -> [(PlayerID, Hand)] -> [(PlayerID, Hand)]
+applyPass Keep _ hs = hs
+applyPass dir chosenByPlayer hs = 
+  [(p, sort (remaining ++ incoming))
+  | (p, h) <- hs
+  , let outgoing = fromMaybe [] (lookup p chosenByPlayer)
+        remaining = filter (`notElem` outgoing) h
+        incoming = concat [cs | (sender, cs) <- chosenByPlayer, passTo dir sender == p]]
 
 -- one trick
 playTrick :: GameState -> IO GameState
@@ -83,13 +128,25 @@ playTrick gs = go (turn gs)(4 :: Int) gs {currentTrick = []}
         }
 
 -- round and whole game
-newRound :: [(PlayerID, Int)] -> IO GameState
-newRound scores = do
+newRound :: Int -> [(PlayerID, Int)] -> IO GameState
+newRound roundNum scores = do
   now <- getCurrentTime
   let ps = diffTimeToPicoseconds (utctDayTime now)
       seed = fromIntegral (ps `mod` 2147483647)
-      hs = dealHands (shuffle seed fullDeck)
-      starter = head [p | (p, h) <- hs, Card Clubs Two `elem` h]
+      hs0 = dealHands (shuffle seed fullDeck)
+      dir = passDirForRound roundNum
+  hs <- if dir == Keep
+    then return hs0
+    else do
+      putStrLn ("Passing 3 cards: " ++ show dir)
+      chosen <- mapM (\(p, h) -> do
+        cs <- if p == P1 then pickThreeYou h else return (pickThreeBot h)
+        return (p, cs)) hs0
+      let hsAfterPass = applyPass dir chosen hs0
+          receivedByP1 = concat [cs | (sender, cs) <- chosen, passTo dir sender == P1]
+      putStrLn ("You received: " ++ unwords (map show receivedByP1))
+      return hsAfterPass
+  let starter = fromMaybe P1 (listToMaybe [p | (p, h) <- hs, Card Clubs Two `elem` h])
   return GameState
     { hands = hs
     , currentTrick = []
@@ -100,20 +157,21 @@ newRound scores = do
     , trickNumber = 1
     }
 
+  
 playRound :: GameState -> IO GameState
 playRound gs
   | trickNumber gs > 13 = return gs
   | otherwise = playTrick gs >>= playRound
 
-gameLoop :: [(PlayerID, Int)] -> IO ()
-gameLoop scores = do
-  gs <- newRound scores >>= playRound
+gameLoop :: Int -> [(PlayerID, Int)] -> IO ()
+gameLoop roundNum scores = do
+  gs <- newRound roundNum scores >>= playRound
   let roundScores = scoreRound (wonTricks gs)
-      newTotals = [(p, s + fromMaybe 0 (lookup p roundScores) ) | (p, s) <- scores]
+      newTotals = [(p, s + fromMaybe 0 (lookup p roundScores)) | (p, s) <- scores]
   putStrLn ("Round over. Totals: " ++ show newTotals)
   if any ((>= 100) . snd) newTotals
     then putStrLn ("Game over! Winner: " ++ show (fst (minimumBy (comparing snd) newTotals)))
-    else gameLoop newTotals
+    else gameLoop (roundNum + 1) newTotals
 
 main:: IO ()
-main = gameLoop [(p, 0) | p <- [P1 ..]]
+main = gameLoop 0 [(p, 0) | p <- [P1 ..]]
