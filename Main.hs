@@ -1,16 +1,22 @@
 module Main where
 
+import Prelude
+import Data.List
 import CardDeck
 import Hearts
-import GHC.IO.FD (stdout)
+import System.IO (hFlush, stdout)
+import Data.Time.Clock (getCurrentTime, utctDayTime, diffTimeToPicoseconds)
+import Data.Ord
+import Text.Read (readMaybe)
+import Data.Maybe
 
 --shuffling & dealing
 
 randomInts :: Int -> [Int]
-randomInts = tail . iterate (\x -> (x * 1103515245 + 12345) 'mod' 2147483648)
+randomInts = tail . iterate (\x -> (x * 1103515245 + 12345) `mod` 2147483648)
 
 shuffle :: Int -> [a] -> [a]
-shuffle seed xs = map snd (sortOne fst (zip (randomInts seed) xs))
+shuffle seed xs = map snd (sortOn fst (zip (randomInts seed) xs))
 
 chunksOf :: Int -> [a] -> [[a]]
 chunksOf _ [] = []
@@ -35,8 +41,8 @@ botChoose first broken trick hand =
 youChoose :: Bool -> Bool -> Trick -> Hand -> IO Card
 youChoose first broken trick hand = do
   putStrLn ("On the table: " ++ show [(p, c) | (p, c) <- trick])
-  putStr ("Your hand: " ++ unwords [show i ++ ")" ++ show c | (i, c) <- zip [ 1 :: Int ..] hand])
-  putStr "Pick a card number: "
+  putStr ("Your hand: " ++ unwords [show i ++ ") " ++ show c | (i, c) <- zip [ 1 :: Int ..] hand])
+  putStr "\n Pick a card number: "
   hFlush stdout
   line <- getLine
   case readMaybe line of
@@ -56,13 +62,13 @@ playTrick gs = go (turn gs)(4 :: Int) gs {currentTrick = []}
           isFirst = trickNumber st == 1
       card <- if p == P1
                 then youChoose isFirst (heartsBroken st) (currentTrick st) hand
-                else reutrn (botChoose isFirst (heartsBroken st) (currentTrick st) hand)
+                else return (botChoose isFirst (heartsBroken st) (currentTrick st) hand)
       putStrLn (show p ++ " plays " ++ show card)
       let st' = st
-          { hands = [(q, if q == p then delete card h else h) | (q, h) <- hands st]
+            { hands = [(q, if q == p then delete card h else h) | (q, h) <- hands st]
             ,currentTrick = currentTrick st ++ [(p, card)]
             , heartsBroken = heartsBroken st || suit card == Hearts
-          }
+            }
       go (nextPlayer p) (n -1) st'
 
     finishTrick st = do
@@ -73,15 +79,17 @@ playTrick gs = go (turn gs)(4 :: Int) gs {currentTrick = []}
         { wonTricks = [(q, if q == w then pile ++ cs else cs) | (q, cs) <- wonTricks st] 
         , currentTrick = []
         , turn = w
-        , trickNumbers = trickNumbers st + 1
+        , trickNumber = trickNumber st + 1
         }
 
 -- round and whole game
 newRound :: [(PlayerID, Int)] -> IO GameState
 newRound scores = do
-  t <- getCPUTime
-  let hs = dealHands (shuffle (fromIntegral ( t 'mod' 2147483647)) fullDeck)
-      starter = head [p | (p,h) <- hs, Card Clubs Two 'elem' h]
+  now <- getCurrentTime
+  let ps = diffTimeToPicoseconds (utctDayTime now)
+      seed = fromIntegral (ps `mod` 2147483647)
+      hs = dealHands (shuffle seed fullDeck)
+      starter = head [p | (p, h) <- hs, Card Clubs Two `elem` h]
   return GameState
     { hands = hs
     , currentTrick = []
@@ -101,8 +109,8 @@ gameLoop :: [(PlayerID, Int)] -> IO ()
 gameLoop scores = do
   gs <- newRound scores >>= playRound
   let roundScores = scoreRound (wonTricks gs)
-    newTotals = [(p, s + fromMaybe - (lookup p roundSCores )) | (p, s) <- scores]
-  putStrLn ("Round over. Totals: " ++ shwo newTotals)
+      newTotals = [(p, s + fromMaybe 0 (lookup p roundScores) ) | (p, s) <- scores]
+  putStrLn ("Round over. Totals: " ++ show newTotals)
   if any ((>= 100) . snd) newTotals
     then putStrLn ("Game over! Winner: " ++ show (fst (minimumBy (comparing snd) newTotals)))
     else gameLoop newTotals

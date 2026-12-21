@@ -6,8 +6,8 @@ import Data.Ord (comparing)
 
 isValidMove :: Bool -> Bool -> Trick -> Hand -> Card -> Bool
 isValidMove isFirstTrick heartsBroken trick hand card
-  | card 'notElem' hand = False
-  | isFirstTrick && null trick = card == Cards Clubs Two
+  | card `notElem` hand = False
+  | isFirstTrick && null trick = card == Card Clubs Two
   | isFirstTrick && isPointCard card = any (not . isPointCard) hand == False
   | null trick = -- lead new trick
       suit card /= Hearts || heartsBroken || all ((== Hearts) . suit) hand
@@ -24,7 +24,7 @@ isPointCard _ = False
 cardPoints :: Card -> Int
 cardPoints (Card Hearts _ ) = 1
 cardPoints (Card Spades Queen) = 13
-cardPoints _ = False
+cardPoints _ = 0
 
 trickWinner :: Trick -> PlayerID
 trickWinner [] = error "Empty Trick"
@@ -33,21 +33,21 @@ trickWinner trick@((_, firstCard): _) =
       followLead = filter ((== ledSuit). suit . snd) trick
   in fst $ maximumBy (comparing (rank . snd)) followLead
 
-scoreRound :: [(PlayerId, [Card])] -> [(PlayerId, Int)]
+scoreRound :: [(PlayerID, [Card])] -> [(PlayerID, Int)]
 scoreRound wonCards = 
-  let rawScores = [(p, sum (map cardPoints card)) | (p, cards) <- wonCards]
+  let rawScores = [(p, sum (map cardPoints cards)) | (p, cards) <- wonCards]
       takeEmAll = filter ((==26) . snd ) rawScores
-  in case takeEmAll of 
-    [(player, _)] -> [(p, if p == player then 0 else 26) | (p, _) <= rawScores]
-    _ -> rawScores
+    in case takeEmAll of 
+        [(player, _)] -> [(p, if p == player then 0 else 26) | (p, _) <- rawScores]
+        _ -> rawScores
 
 data GameState = GameState {
-  hands :: [(PlayerId, Hand)],
+  hands :: [(PlayerID, Hand)],
   currentTrick :: Trick,
-  wonTricks :: [(PlayerId, [Card])],
-  totalScores :: [(PlayerId, Int)],
+  wonTricks :: [(PlayerID, [Card])],
+  totalScores :: [(PlayerID, Int)],
   heartsBroken :: Bool,
-  turn :: PlayerId,
+  turn :: PlayerID,
   trickNumber :: Int
   } deriving (Show)
 

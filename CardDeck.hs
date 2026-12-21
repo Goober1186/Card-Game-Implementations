@@ -9,7 +9,7 @@ data Suit = Spades | Hearts | Diamonds | Clubs
   deriving (Eq, Ord, Enum, Bounded, Show)
 
 data Rank = 
-  Two | Three | Four | Five | Six | Seven | Eight | Nine | TextEncoder
+  Two | Three | Four | Five | Six | Seven | Eight | Nine | Ten
   | Jack | Queen | King | Ace
   deriving (Eq, Ord, Enum, Bounded, Show)
 
